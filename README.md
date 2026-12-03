@@ -1,73 +1,40 @@
 # AquariumStatus
 
-Native Android companion dashboard for the existing ESP8266/ESP12F aquarium controller.
+Native Android dashboard for the existing ESP8266/ESP12F aquarium controller.
 
-## Current implementation
+## Current Android implementation
 
-The first Android source milestone is in `app/`:
+- Jetpack Compose dashboard: water temperature, controller time/date, Pump OUT, Pump IN, and Wi-Fi.
+- Parser for the firmware's existing `ESP STATUS` and `WATER TEMPERATURE` messages.
+- Telegram personal-account connection through TDLib.
+- QR-code authorization flow; the app does not show a phone-number input.
+- Encrypted TDLib database key and encrypted API credentials using Android Keystore.
+- Conversation list, aquarium conversation selection, recent message-history import, and live incoming message updates.
+- Manual message import remains available for testing.
+- Telegram integration is read-only: the app does not send pump commands.
 
-- Jetpack Compose dashboard for water temperature, controller time/date, Pump OUT, Pump IN, and Wi-Fi.
-- Parser for the firmware's exact `ESP STATUS` and `WATER TEMPERATURE` message formats.
-- Recent event list for imported controller messages.
-- Manual message-import mode so the parser and dashboard can be tested before Telegram integration.
-- Android project uses Java 17, Kotlin 2.0.21, AGP 8.10.1, Gradle 8.11.1, and compile SDK 36.
+**Build verification:** GitHub Actions must complete successfully for the latest commit before this source update can be called a verified APK. QR authorization and message reading must also be tested with the owner's Telegram account on a real device.
 
-**Important:** this milestone does not yet log in to Telegram or automatically read chat history. The manual import field is a test bridge, not the final connection. The app must not be described as Telegram-connected until the TDLib Android native library is built, packaged, and tested.
+## Connect Telegram
 
-## Telegram architecture
+1. Install the latest APK built from this repository.
+2. Create Telegram application credentials at [my.telegram.org](https://my.telegram.org) → **API development tools**.
+   - App title: `AquariumStatus`
+   - Short name: `aquariumstatus`
+   - Platform: Android
+3. Open AquariumStatus and enter the `api_id` and `api_hash` in the Telegram connection section.
+4. Tap **Connect Telegram**.
+5. The app requests a Telegram QR login. Approve it from a Telegram session that is already signed in. If the QR is shown on the same phone, tap **Open Telegram to approve** to try Telegram's `tg://login?token=...` link. Otherwise scan the displayed QR using Telegram's **Settings → Devices → Link Desktop Device** on another logged-in device.
+6. After Telegram reports connected, choose the conversation where the ESP12F bot sends aquarium updates.
 
-The app is intended to use the user's Telegram personal account through Telegram's official TDLib client library (MTProto). It must not use the ESP's bot token or run another Bot API `getUpdates` poller: that endpoint is for incoming bot updates, not bot-message chat history, and another poller can interfere with the ESP listener.
+Telegram may ask for additional account verification depending on the account/session. QR login does not bypass Telegram account security. The app itself does not request or display a phone-number field.
 
-TDLib's official Android example builds native libraries for Android ABIs. The native build and Android authentication/chat-selection integration are a separate next milestone. Official references:
+## Important Telegram behavior
 
-- [TDLib documentation](https://core.telegram.org/tdlib/docs/)
-- [TDLib Android build example](https://github.com/tdlib/td/tree/master/example/android)
-- [Telegram messages.getHistory](https://core.telegram.org/method/messages.getHistory)
-
-## Build on Windows / VS Code
-
-Requirements:
-- JDK 17
-- Android SDK with platform 36 and build-tools installed
-- Android SDK configured in `local.properties` (Android Gradle Plugin can also use `ANDROID_HOME`)
-
-From PowerShell, in the project folder:
-
-```powershell
-# Generate wrapper files in a temporary empty folder using your existing Gradle 8.5.
-$wrapperTemp = "$env:TEMP\aquarium-wrapper"
-New-Item -ItemType Directory -Force $wrapperTemp | Out-Null
-Push-Location $wrapperTemp
-& "D:\vscode\Android\WeatherWidget\gradle-bin\gradle-8.5\bin\gradle.bat" wrapper --gradle-version 8.11.1
-Pop-Location
-
-# Copy wrapper scripts and JAR into the AquariumStatus project.
-Copy-Item "$wrapperTemp\gradlew" ".\gradlew"
-Copy-Item "$wrapperTemp\gradlew.bat" ".\gradlew.bat"
-New-Item -ItemType Directory -Force ".\gradle\wrapper" | Out-Null
-Copy-Item "$wrapperTemp\gradle\wrapper\gradle-wrapper.jar" ".\gradle\wrapper\gradle-wrapper.jar"
-
-# Build the debug APK (the wrapper downloads Gradle 8.11.1).
-.\gradlew.bat assembleDebug
-```
-
-APK output after a successful build:
-
-`app\build\outputs\apk\debug\app-debug.apk`
-
-Install on the connected phone:
-
-```powershell
-C:\platform-tools\adb.exe install -r .\app\build\outputs\apk\debug\app-debug.apk
-```
-
-If your Android SDK is not detected, create `local.properties` in the repository root with your actual SDK path, for example:
-
-```properties
-sdk.dir=C\:\\Users\\YOUR_WINDOWS_USER\\AppData\\Local\\Android\\Sdk
-```
-
-Do not commit `local.properties`.
+- TDLib is a Telegram client library; it signs in as the user's personal Telegram account and can read the chats that account can access.
+- The ESP12F firmware and its existing bot token/chat destination are not changed by this Android project.
+- The Bot API `getUpdates` endpoint is not used. It receives updates sent to a bot and is not a general bot-message history API; a second poller could interfere with the ESP's existing listener.
+- The app reads text messages from the selected conversation and parses the existing controller format.
 
 ## Firmware behavior and message fields
 
@@ -75,25 +42,57 @@ The app does not modify firmware. It parses:
 
 - `ESP STATUS`: `Time`, `Weekday`, `Month`, `Temperature`, `GPIO OUT`, `GPIO IN`, and `WiFi`.
 - `WATER TEMPERATURE`: `Temperature` and `Time`.
-- Other messages are retained as events in the dashboard.
+- Other text messages are retained as events in the dashboard.
 
-The supplied controller schedule remains Sunday and Thursday at 9:00 AM: OUT pump 7 minutes, 53-minute wait, then IN pump 7 minutes. Temperature notifications remain hourly.
+The supplied controller schedule remains Sunday and Thursday at 9:00 AM: OUT pump 7 minutes, 53-minute wait, then IN pump 7 minutes. Temperature notifications remain hourly. These timings are documented for reference only; the app does not control them.
 
-## Security requirements for the Telegram milestone
+## Security
 
-- Never commit the bot token, `api_hash`, login code, 2FA password, Wi-Fi password, or Telegram session files.
-- Obtain `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org); keep them in local configuration, not Git.
-- Enter login codes and 2FA passwords only inside the app.
-- Store TDLib session data in app-private storage, encrypt its database with a locally generated key, and implement logout/session clearing.
-- Keep the first Telegram milestone read-only.
+- Do not commit Telegram `api_hash`, login codes, 2FA passwords, bot tokens, Wi-Fi passwords, or TDLib session data.
+- API credentials are entered locally in the app and encrypted with an Android Keystore-backed key.
+- TDLib's local database is encrypted with a random database key protected by Android Keystore.
+- Login approvals happen in Telegram. Never share a login QR code or approval link with anyone.
+- Android app backup is disabled to avoid backing up the local Telegram session database.
+
+## Build on Windows / VS Code
+
+Requirements:
+- JDK 17
+- Android SDK platform 36 and Android build-tools
+- Gradle wrapper 8.11.1
+
+From PowerShell in the repository folder:
+
+```powershell
+.gradlew.bat assembleDebug
+```
+
+APK output:
+
+`app\build\outputs\apk\debug\app-debug.apk`
+
+Install on a connected phone:
+
+```powershell
+C:\platform-tools\adb.exe install -r .\app\build\outputs\apk\debug\app-debug.apk
+```
+
+If Android SDK is not detected, create `local.properties` in the repository root with your actual SDK path. Do not commit `local.properties`.
+
+## Telegram library
+
+- [Official TDLib documentation](https://core.telegram.org/tdlib/)
+- [Official TDLib QR authentication method](https://core.telegram.org/tdlib/docs/classtd_1_1td__api_1_1request__qr__code__authentication.html)
+- [Prebuilt Android TDLib package and source](https://github.com/AkashPriyadarshii/tdlib-android)
+
+The project uses the prebuilt Android TDLib core artifact from Maven Central to avoid requiring a local C++/NDK build on the user's Windows PC.
 
 ## Roadmap
 
 1. [x] Native Android project and dashboard.
 2. [x] Parser for current firmware status and temperature messages.
-3. [ ] Build/package TDLib native Android libraries for supported ABIs.
-4. [ ] Telegram personal-account sign-in (OTP and optional 2FA entered on-device).
-5. [ ] Select the existing aquarium bot conversation.
-6. [ ] Load recent history and receive new messages; persist events locally.
-7. [ ] Reconnect, logout, secure session reset, and stale-data indication.
-8. [ ] Build and test APK on Android 16 / Mivi One.
+3. [x] Add TDLib Android dependency and QR login UI/client source.
+4. [x] Load Telegram chat list and select the aquarium bot conversation.
+5. [x] Read selected conversation history and live text messages.
+6. [ ] Verify GitHub Actions build and fix any compile issues.
+7. [ ] Test QR approval and real aquarium messages on Mivi One / Android 16.
