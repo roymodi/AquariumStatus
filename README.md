@@ -34,11 +34,20 @@ Requirements:
 From PowerShell, in the project folder:
 
 ```powershell
-# Generate the Gradle wrapper using your installed Gradle 8.5+.
-# Example using the Gradle 8.5 folder from the WeatherWidget project:
+# Generate wrapper files in a temporary empty folder using your existing Gradle 8.5.
+$wrapperTemp = "$env:TEMP\aquarium-wrapper"
+New-Item -ItemType Directory -Force $wrapperTemp | Out-Null
+Push-Location $wrapperTemp
 & "D:\vscode\Android\WeatherWidget\gradle-bin\gradle-8.5\bin\gradle.bat" wrapper --gradle-version 8.11.1
+Pop-Location
 
-# Build the debug APK
+# Copy wrapper scripts and JAR into the AquariumStatus project.
+Copy-Item "$wrapperTemp\gradlew" ".\gradlew"
+Copy-Item "$wrapperTemp\gradlew.bat" ".\gradlew.bat"
+New-Item -ItemType Directory -Force ".\gradle\wrapper" | Out-Null
+Copy-Item "$wrapperTemp\gradle\wrapper\gradle-wrapper.jar" ".\gradle\wrapper\gradle-wrapper.jar"
+
+# Build the debug APK (the wrapper downloads Gradle 8.11.1).
 .\gradlew.bat assembleDebug
 ```
 
