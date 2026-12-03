@@ -1,8 +1,11 @@
 package com.roymodi.aquariumstatus
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,14 +27,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.graphics.Bitmap
+import android.graphics.Color
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,11 +61,49 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AquariumDashboard() {
+    val context = LocalContext.current
     var rawMessage by remember { mutableStateOf("") }
     var status by remember { mutableStateOf(AquariumStatus()) }
-    var lastUpdated by remember { mutableStateOf("No message imported yet") }
+    var lastUpdated by remember { mutableStateOf("No Telegram messages received yet") }
     val events = remember { mutableStateListOf<AquariumEvent>() }
-    var feedback by remember { mutableStateOf("Telegram connection is not configured yet.") }
+    var feedback by remember { mutableStateOf("Connect your Telegram account to load aquarium data.") }
+    var apiId by remember { mutableStateOf("") }
+    var apiHash by remember { mutableStateOf("") }
+    var telegramState by remember { mutableStateOf(TelegramUiState()) }
+
+    val telegram = remember {
+        TelegramManager(
+            context = context,
+            onState = { telegramState = it },
+            onTextMessage = { message ->
+                val parsed = StatusParser.parse(message)
+                when {
+                    parsed.isStatusMessage -> {
+                        status = parsed
+                        feedback = "Live ESP STATUS received from Telegram."
+                    }
+                    parsed.isTemperatureMessage -> {
+                        status = status.copy(
+                            temperature = parsed.temperature,
+                            time = if (parsed.time != "—") parsed.time else status.time
+                        )
+                        feedback = "Temperature notification received from Telegram."
+                    }
+                }
+                events.add(0, StatusParser.eventFrom(message))
+                while (events.size > 100) events.removeAt(events.lastIndex)
+                lastUpdated = "Updated from Telegram"
+            }
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        telegram.savedCredentials()?.let {
+            apiId = it.first
+            apiHash = it.second
+        }
+        telegram.reconnectSaved()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
@@ -66,6 +115,92 @@ private fun AquariumDashboard() {
             Text("ESP12F controller dashboard", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+
+        item {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Telegram connection", style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(telegramState.message, style = MaterialTheme.typography.bodyMedium)
+                    telegramState.error?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    if (!telegramState.connected && telegramState.qrLink == null) {
+                        OutlinedTextField(
+                            value = apiId,
+                            onValueChange = { apiId = it.filter(Char::isDigit) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Telegram api_id") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = apiHash,
+                            onValueChange = { apiHash = it.trim() },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Telegram api_hash") },
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = { telegram.connect(apiId.toIntOrNull() ?: 0, apiHash) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Connect Telegram") }
+                        Text(
+                            "Create api_id and api_hash at my.telegram.org → API development tools. No phone-number field is used here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    telegramState.qrLink?.let { link ->
+                        val qr = remember(link) { createQrBitmap(link) }
+                        if (qr != null) {
+                            Image(
+                                bitmap = qr.asImageBitmap(),
+                                contentDescription = "Telegram QR login code",
+                                modifier = Modifier.size(230.dp)
+                            )
+                        }
+                        Text("Approve this login from your already signed-in Telegram account.")
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                                }.onFailure {
+                                    telegramState = telegramState.copy(error = "Could not open Telegram. Use Telegram Settings → Devices to scan the QR code from another device.")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Open Telegram to approve") }
+                        TextButton(onClick = { telegram.requestNewQr() }) { Text("Refresh QR code") }
+                    }
+
+                    if (telegramState.connected) {
+                        Text("Select the conversation that receives your aquarium bot messages.",
+                            style = MaterialTheme.typography.bodySmall)
+                        if (telegramState.chats.isEmpty()) {
+                            Text("Loading conversations… If your aquarium bot chat is missing, open it in Telegram and return here.")
+                        } else {
+                            telegramState.chats.forEach { chat ->
+                                Button(
+                                    onClick = { telegram.openTelegramChat(chat.id) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        if (telegramState.selectedChatId == chat.id) "✓  ${chat.title}" else chat.title,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(onClick = { telegram.logout() }) { Text("Disconnect Telegram") }
+                    }
+                }
+            }
+        }
+
         item {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -93,9 +228,8 @@ private fun AquariumDashboard() {
                 StatusCard("PUMP IN", status.pumpIn, Modifier.weight(1f))
             }
         }
-        item {
-            StatusCard("WI-FI", status.wifi, Modifier.fillMaxWidth())
-        }
+        item { StatusCard("WI-FI", status.wifi, Modifier.fillMaxWidth()) }
+
         item {
             Text("Controller messages", style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold)
@@ -104,12 +238,13 @@ private fun AquariumDashboard() {
             Text(feedback, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary)
         }
+
         item {
             OutlinedTextField(
                 value = rawMessage,
                 onValueChange = { rawMessage = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Paste a Telegram message") },
+                label = { Text("Paste a Telegram message (test mode)") },
                 placeholder = { Text("ESP STATUS\nTime: ...\nTemperature: ...") },
                 minLines = 4
             )
@@ -145,16 +280,15 @@ private fun AquariumDashboard() {
                 }) { Text("Clear") }
             }
         }
+
         item {
             Text("Recent events", style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold)
         }
         if (events.isEmpty()) {
-            item {
-                Text("No events imported yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            item { Text("No events received yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
-            items(events.take(30)) { event ->
+            items(events.take(50)) { event ->
                 Card {
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(event.title, fontWeight = FontWeight.SemiBold)
@@ -164,13 +298,24 @@ private fun AquariumDashboard() {
             }
         }
         item {
-            Text("Connection: Manual import mode • Telegram MTProto integration is the next build step.",
+            Text("Telegram connection is read-only. No pump commands are sent from this app.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(18.dp))
         }
     }
 }
+
+private fun createQrBitmap(value: String): Bitmap? = runCatching {
+    val matrix = QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 640, 640)
+    Bitmap.createBitmap(640, 640, Bitmap.Config.ARGB_8888).also { bitmap ->
+        for (x in 0 until 640) {
+            for (y in 0 until 640) {
+                bitmap.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+            }
+        }
+    }
+}.getOrNull()
 
 @Composable
 private fun StatusCard(title: String, value: String, modifier: Modifier = Modifier) {
