@@ -76,7 +76,7 @@ private fun AquariumDashboard() {
                     Row {
                         Text(status.temperature, style = MaterialTheme.typography.displayMedium,
                             fontWeight = FontWeight.Bold)
-                        if (status.temperature != "—" && !status.temperature.contains("°")) {
+                        if (status.temperature != "—" && status.temperature != "ERROR" && !status.temperature.contains("°")) {
                             Text(" °C", style = MaterialTheme.typography.headlineSmall)
                         }
                     }
