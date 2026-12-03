@@ -174,7 +174,6 @@ private fun AquariumDashboard() {
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Open Telegram to approve") }
-                        TextButton(onClick = { telegram.requestNewQr() }) { Text("Refresh QR code") }
                     }
 
                     if (telegramState.connected) {
