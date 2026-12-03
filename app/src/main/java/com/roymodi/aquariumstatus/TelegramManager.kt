@@ -24,6 +24,7 @@ data class TelegramUiState(
     val qrLink: String? = null,
     val chats: List<TelegramChatChoice> = emptyList(),
     val selectedChatId: Long? = null,
+    val needsPassword: Boolean = false,
     val error: String? = null
 )
 
@@ -134,9 +135,18 @@ class TelegramManager(
         }
     }
 
-    fun requestNewQr() {
-        qrRequested = false
-        requestQrCode()
+    fun submitTwoStepPassword(password: String) {
+        if (password.isBlank()) {
+            publish(currentState.copy(error = "Enter your Telegram two-step verification password."))
+            return
+        }
+        client?.send(TdApi.CheckAuthenticationPassword(password)) { result ->
+            if (result is TdApi.Error) {
+                mainHandler.post {
+                    publish(currentState.copy(needsPassword = true, error = "Telegram rejected the password (${result.code}). Check it and try again."))
+                }
+            }
+        }
     }
 
     fun logout() {
@@ -185,6 +195,7 @@ class TelegramManager(
                 publish(currentState.copy(
                     connected = true,
                     qrLink = null,
+                    needsPassword = false,
                     message = "Telegram connected. Choose your aquarium bot conversation.",
                     error = null
                 ))
@@ -193,7 +204,7 @@ class TelegramManager(
             is TdApi.AuthorizationStateWaitCode ->
                 publish(currentState.copy(message = "Telegram requested a login code. QR approval was not accepted; retry QR login.", error = "No phone number is entered or requested by this app."))
             is TdApi.AuthorizationStateWaitPassword ->
-                publish(currentState.copy(message = "Telegram account has two-step verification enabled. Complete the approval in Telegram and retry if needed."))
+                publish(currentState.copy(message = "Enter your Telegram two-step verification password to finish QR login.", needsPassword = true, error = null))
             is TdApi.AuthorizationStateLoggingOut ->
                 publish(currentState.copy(message = "Logging out of Telegram…"))
             is TdApi.AuthorizationStateClosing ->
