@@ -117,11 +117,19 @@ private fun AquariumDashboard() {
                 Button(onClick = {
                     if (rawMessage.isNotBlank()) {
                         val parsed = StatusParser.parse(rawMessage)
-                        if (parsed.isStatusMessage) {
-                            status = parsed
-                            feedback = "Status message parsed."
-                        } else {
-                            feedback = "Message saved as an event; no complete ESP STATUS fields found."
+                        when {
+                            parsed.isStatusMessage -> {
+                                status = parsed
+                                feedback = "ESP STATUS message parsed."
+                            }
+                            parsed.isTemperatureMessage -> {
+                                status = status.copy(
+                                    temperature = parsed.temperature,
+                                    time = if (parsed.time != "—") parsed.time else status.time
+                                )
+                                feedback = "Temperature notification parsed."
+                            }
+                            else -> feedback = "Message saved as an event; no status fields updated."
                         }
                         events.add(0, StatusParser.eventFrom(rawMessage))
                         lastUpdated = "Imported just now"
