@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -69,6 +70,7 @@ private fun AquariumDashboard() {
     var feedback by remember { mutableStateOf("Connect your Telegram account to load aquarium data.") }
     var apiId by remember { mutableStateOf("") }
     var apiHash by remember { mutableStateOf("") }
+    var twoStepPassword by remember { mutableStateOf("") }
     var telegramState by remember { mutableStateOf(TelegramUiState()) }
 
     val telegram = remember {
@@ -152,6 +154,24 @@ private fun AquariumDashboard() {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    if (telegramState.needsPassword) {
+                        OutlinedTextField(
+                            value = twoStepPassword,
+                            onValueChange = { twoStepPassword = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Telegram two-step verification password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = {
+                                telegram.submitTwoStepPassword(twoStepPassword)
+                                twoStepPassword = ""
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Verify Telegram password") }
                     }
 
                     telegramState.qrLink?.let { link ->
