@@ -8,7 +8,8 @@ data class AquariumStatus(
     val pumpOut: String = "Unknown",
     val pumpIn: String = "Unknown",
     val wifi: String = "Unknown",
-    val isStatusMessage: Boolean = false
+    val isStatusMessage: Boolean = false,
+    val isTemperatureMessage: Boolean = false
 )
 
 data class AquariumEvent(
@@ -28,25 +29,24 @@ object StatusParser {
                 val key = line.substring(0, splitAt).trim()
                     .lowercase()
                     .replace(" ", "")
-                val value = line.substring(splitAt + 1).trim()
-                values[key] = value
+                values[key] = line.substring(splitAt + 1).trim()
             }
         }
 
         val header = lines.firstOrNull()?.trim().orEmpty()
-        val looksLikeStatus = header.equals("ESP STATUS", ignoreCase = true) ||
-            (values.containsKey("temperature") &&
-             (values.containsKey("gpioout") || values.containsKey("gpioin")))
+        val isStatus = header.equals("ESP STATUS", ignoreCase = true)
+        val isTemperature = header.equals("WATER TEMPERATURE", ignoreCase = true)
 
         return AquariumStatus(
             time = values["time"] ?: "—",
             weekday = values["weekday"] ?: "—",
             month = values["month"] ?: "—",
             temperature = values["temperature"] ?: "—",
-            pumpOut = values["gpioout"]?.let(::normaliseState) ?: "Unknown",
-            pumpIn = values["gpioin"]?.let(::normaliseState) ?: "Unknown",
+            pumpOut = values["gpioout"]?.let(::normalisePump) ?: "Unknown",
+            pumpIn = values["gpioin"]?.let(::normalisePump) ?: "Unknown",
             wifi = values["wifi"]?.let(::normaliseWifi) ?: "Unknown",
-            isStatusMessage = looksLikeStatus
+            isStatusMessage = isStatus,
+            isTemperatureMessage = isTemperature
         )
     }
 
@@ -58,20 +58,19 @@ object StatusParser {
         return AquariumEvent(title, detail, message)
     }
 
-    private fun normaliseState(value: String): String {
-        val v = value.trim().lowercase()
-        return when {
-            v in listOf("1", "on", "high", "true", "active") -> "ON"
-            v in listOf("0", "off", "low", "false", "inactive") -> "OFF"
+    private fun normalisePump(value: String): String {
+        return when (value.trim().uppercase()) {
+            "ON", "1", "HIGH", "TRUE", "ACTIVE" -> "ON"
+            "OFF", "0", "LOW", "FALSE", "INACTIVE" -> "OFF"
             else -> value
         }
     }
 
     private fun normaliseWifi(value: String): String {
-        val v = value.trim().lowercase()
+        val v = value.trim().uppercase()
         return when {
-            v.contains("connected") || v == "on" || v == "1" -> "Connected"
-            v.contains("disconnected") || v.contains("failed") || v == "off" || v == "0" -> "Disconnected"
+            v.contains("OFFLINE") || v.contains("DISCONNECTED") || v.contains("FAILED") || v == "OFF" || v == "0" -> "Disconnected"
+            v.contains("CONNECTED") || v == "ON" || v == "1" -> "Connected"
             else -> value
         }
     }
