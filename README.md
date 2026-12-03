@@ -10,7 +10,7 @@ The first Android source milestone is in `app/`:
 - Parser for the firmware's exact `ESP STATUS` and `WATER TEMPERATURE` message formats.
 - Recent event list for imported controller messages.
 - Manual message-import mode so the parser and dashboard can be tested before Telegram integration.
-- Android project uses Java 17, Kotlin 2.0.21, AGP 8.9.1, Gradle 8.11.1, and compile SDK 36.
+- Android project uses Java 17, Kotlin 2.0.21, AGP 8.10.1, Gradle 8.11.1, and compile SDK 36.
 
 **Important:** this milestone does not yet log in to Telegram or automatically read chat history. The manual import field is a test bridge, not the final connection. The app must not be described as Telegram-connected until the TDLib Android native library is built, packaged, and tested.
 
